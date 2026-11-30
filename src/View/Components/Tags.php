@@ -23,20 +23,34 @@ class Tags extends Component
     public function render(): View|Closure|string
     {
         return <<<'BLADE'
+            @php
+                // wire:model / wire:model.live → entangle `tags` with the Livewire array property,
+                // so the component works inside Livewire forms, not just a submitted <form>.
+                $wireModelKey = collect(array_keys($attributes->getAttributes()))
+                    ->first(fn ($key) => str_starts_with((string) $key, 'wire:model'));
+                $wireModel = $wireModelKey !== null ? $attributes->get($wireModelKey) : null;
+                $wireLive = $wireModelKey !== null && str_contains((string) $wireModelKey, '.live');
+            @endphp
             <div
                 x-data="{
-                    tags: {{ Js::from($value) }},
+                    @if ($wireModel)
+                        tags: $wire.entangle(@js($wireModel)){{ $wireLive ? '.live' : '' }},
+                    @else
+                        tags: {{ Js::from($value) }},
+                    @endif
                     input: '',
+                    {{-- An entangled property may arrive as null; always work on a list. Reassign rather than mutate so entangle syncs. --}}
+                    get list() { return Array.isArray(this.tags) ? this.tags : []; },
                     add() {
                         const tag = this.input.trim();
-                        if (tag && !this.tags.includes(tag)) { this.tags.push(tag); }
+                        if (tag && !this.list.includes(tag)) { this.tags = [...this.list, tag]; }
                         this.input = '';
                     },
-                    remove(i) { this.tags.splice(i, 1); },
+                    remove(i) { this.tags = this.list.filter((_, j) => j !== i); },
                     onKey(e)  { if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); this.add(); } },
                 }"
                 class="form-control w-full"
-                {{ $attributes }}
+                {{ $attributes->whereDoesntStartWith('wire:model') }}
             >
                 @if($label)
                     <label class="label">
@@ -44,17 +58,19 @@ class Tags extends Component
                     </label>
                 @endif
 
-                {{-- Hidden input for form submission --}}
-                <template x-for="(tag, i) in tags" :key="i">
+                {{-- Hidden inputs for plain form submission (Livewire syncs via entangle instead) --}}
+                @unless ($wireModel)
+                <template x-for="(tag, i) in list" :key="i">
                     <input type="hidden" name="{{ $name }}[]" :value="tag" />
                 </template>
+                @endunless
 
                 {{-- Tag display + input --}}
                 <div @class([
                     'input input-bordered flex flex-wrap items-center gap-1.5 min-h-[2.5rem] h-auto py-1.5 px-2',
                     'input-error' => $error,
                 ])>
-                    <template x-for="(tag, i) in tags" :key="i">
+                    <template x-for="(tag, i) in list" :key="i">
                         <span @class(['badge gap-1', "badge-{$color}"])>
                             <span x-text="tag"></span>
                             <button type="button" @click="remove(i)" class="hover:opacity-70">&times;</button>
